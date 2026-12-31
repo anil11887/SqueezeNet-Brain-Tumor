@@ -3,7 +3,10 @@ from collections import Counter
 import hashlib
 import json
 import csv
+import torch
 
+from torch.utils.data import Dataset, DataLoader
+from torchvision import transforms
 from PIL import Image
 import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split
@@ -260,6 +263,276 @@ def save_csv(records, output_path):
 
         writer.writeheader()
         writer.writerows(records)
+
+# Transform data
+
+def get_transforms():
+
+    mean = [0.485, 0.456, 0.406]
+    std = [0.229, 0.224, 0.225]
+
+    train_transform = transforms.Compose([
+        transforms.Resize((224, 224)),
+
+        transforms.RandomRotation(degrees=10),
+
+        transforms.ColorJitter(
+            brightness=0.1,
+            contrast=0.1
+        ),
+
+        transforms.ToTensor(),
+
+        transforms.Normalize(
+            mean=mean,
+            std=std
+        )
+    ])
+
+    val_transform = transforms.Compose([
+        transforms.Resize((224, 224)),
+
+        transforms.ToTensor(),
+
+        transforms.Normalize(
+            mean=mean,
+            std=std
+        )
+    ])
+
+    test_transform = transforms.Compose([
+        transforms.Resize((224, 224)),
+
+        transforms.ToTensor(),
+
+        transforms.Normalize(
+            mean=mean,
+            std=std
+        )
+    ])
+
+    return {
+        "train": train_transform,
+        "val": val_transform,
+        "test": test_transform
+    }
+
+# Read csv Manifest
+
+def load_manifest(csv_path):
+
+    csv_path = Path(csv_path)
+
+    if not csv_path.exists():
+
+        raise FileNotFoundError(
+            f"Manifest not found: {csv_path}"
+        )
+
+    with open(
+        csv_path,
+        "r",
+        newline="",
+        encoding="utf-8"
+    ) as file:
+
+        records = list(csv.DictReader(file))
+
+    if not records:
+        raise ValueError(f"Empty manifest: {csv_path}")
+
+    return records
+
+# Implement MRI dataset
+
+class MRIDataset(Dataset):
+
+    def __init__(
+        self,
+        records,
+        data_dir,
+        transform=None
+    ):
+
+        self.records = records
+        self.data_dir = Path(data_dir)
+        self.transform = transform
+
+        self.class_to_idx = CLASS_TO_IDX.copy()
+
+        self.classes = list(CLASS_TO_IDX.keys())
+
+        self.samples = []
+
+        for record in records:
+
+            path = Path(record["path"])
+
+            # Supports paths such as:
+            # data/Training/glioma/image.jpg
+            # Training/glioma/image.jpg
+
+            parts = path.parts
+
+            partition = next(
+                (
+                    part for part in parts
+                    if part in ("Training", "Testing")
+                ),
+                None
+            )
+
+            if partition is None:
+                raise ValueError(
+                    f"Invalid image path: {path}"
+                )
+
+            start = parts.index(partition)
+
+            relative_path = Path(*parts[start:])
+
+            image_path = self.data_dir / relative_path
+
+            label = int(record["label"])
+
+            if label not in CLASS_TO_IDX.values():
+                raise ValueError(f"Invalid label: {label}")
+
+            class_name = parts[start + 1]
+
+            if CLASS_TO_IDX.get(class_name) != label:
+                raise ValueError(
+                    f"Inconsistent label for {image_path}"
+                )
+
+            self.samples.append(
+                (image_path, label)
+            )
+
+        self.targets = [
+            label for _, label in self.samples
+        ]
+
+    def __len__(self):
+
+        return len(self.samples)
+
+    def __getitem__(self, index):
+
+        image_path, label = self.samples[index]
+
+        with Image.open(image_path) as image:
+
+            image = image.convert("RGB")
+
+        if self.transform is not None:
+
+            image = self.transform(image)
+
+        return image, label
+
+# Create dataloaders
+
+def create_dataloaders(
+    data_dir,
+    batch_size=32,
+    num_workers=0,
+    seed=42,
+    manifest_dir="results/task2"
+):
+
+    manifest_dir = Path(manifest_dir)
+
+    # 1. Load manifests
+    train_records = load_manifest(
+        manifest_dir / "train.csv"
+    )
+
+    val_records = load_manifest(
+        manifest_dir / "val.csv"
+    )
+
+    test_records = load_manifest(
+        manifest_dir / "test.csv"
+    )
+
+    # 2. Get transformations
+    data_transforms = get_transforms()
+
+    # 3. Create Dataset objects
+    train_dataset = MRIDataset(
+        records=train_records,
+        data_dir=data_dir,
+        transform=data_transforms["train"]
+    )
+
+    val_dataset = MRIDataset(
+        records=val_records,
+        data_dir=data_dir,
+        transform=data_transforms["val"]
+    )
+
+    test_dataset = MRIDataset(
+        records=test_records,
+        data_dir=data_dir,
+        transform=data_transforms["test"]
+    )
+
+    # 4. Verify partition separation
+    train_paths = {
+        path.resolve()
+        for path, _ in train_dataset.samples
+    }
+
+    val_paths = {
+        path.resolve()
+        for path, _ in val_dataset.samples
+    }
+
+    test_paths = {
+        path.resolve()
+        for path, _ in test_dataset.samples
+    }
+
+    if train_paths & val_paths:
+        raise ValueError("Training-validation overlap")
+
+    if train_paths & test_paths:
+        raise ValueError("Training-testing overlap")
+
+    if val_paths & test_paths:
+        raise ValueError("Validation-testing overlap")
+
+    # 5. Set random generator
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+
+    # 6. Training DataLoader
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        generator=generator
+    )
+
+    # 7. Validation DataLoader
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers
+    )
+
+    # 8. Testing DataLoader
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers
+    )
+
+    return train_loader, val_loader, test_loader
 
 def main():
 

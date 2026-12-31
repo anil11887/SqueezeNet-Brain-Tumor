@@ -6,7 +6,18 @@ from src.dataset import (
     clean_training_data,
     inspect_dataset
 )
+import csv
+import pytest
+import torch
 
+from PIL import Image
+
+from src.dataset import (
+    CLASS_TO_IDX,
+    MRIDataset,
+    get_transforms,
+    create_dataloaders
+)
 from PIL import Image
 
 
@@ -131,4 +142,220 @@ def test_corrupted_image(tmp_path):
     assert len(records) == 1
     assert len(corrupted) == 1
 
+
+@pytest.fixture
+def dummy_dataset(tmp_path):
+
+    data_dir = tmp_path / "data"
+
+    manifest_dir = tmp_path / "manifests"
+
+    manifest_dir.mkdir()
+
+    records = {
+        "train": [],
+        "val": [],
+        "test": []
+    }
+
+    for class_name, label in CLASS_TO_IDX.items():
+
+        for partition in ["Training", "Testing"]:
+
+            class_dir = data_dir / partition / class_name
+
+            class_dir.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            count = 10 if partition == "Training" else 2
+
+            for i in range(count):
+
+                image_path = class_dir / f"image_{i}.png"
+
+                # Create a synthetic grayscale MRI-like image
+                color = label * 50 + i
+
+                if partition == "Testing":
+                    color += 20
+
+                image = Image.new(
+                    mode="L",
+                    size=(128, 128),
+                    color=color
+                )
+
+                image.save(image_path)
+
+                record = {
+                    "path": image_path.as_posix(),
+                    "class_name": class_name,
+                    "label": label
+                }
+
+                if partition == "Testing":
+
+                    records["test"].append(record)
+
+                elif i < 8:
+
+                    records["train"].append(record)
+
+                else:
+
+                    records["val"].append(record)
+
+    # Save CSV manifests
+    for split_name, split_records in records.items():
+
+        csv_path = manifest_dir / f"{split_name}.csv"
+
+        with open(csv_path, "w", newline="") as file:
+
+            writer = csv.DictWriter(
+                file,
+                fieldnames=[
+                    "path",
+                    "class_name",
+                    "label"
+                ]
+            )
+
+            writer.writeheader()
+            writer.writerows(split_records)
+
+    return data_dir, manifest_dir
+
+@pytest.fixture
+def loaders(dummy_dataset):
+
+    data_dir, manifest_dir = dummy_dataset
+
+    return create_dataloaders(
+        data_dir=data_dir,
+        batch_size=4,
+        num_workers=0,
+        seed=42,
+        manifest_dir=manifest_dir
+    )
+
+def test_class_mapping():
+
+    expected = {
+        "glioma": 0,
+        "meningioma": 1,
+        "notumor": 2,
+        "pituitary": 3
+    }
+
+    assert CLASS_TO_IDX == expected
+    assert len(CLASS_TO_IDX) == 4
+
+def test_image_shape(loaders):
+
+    train_loader, _, _ = loaders
+
+    image, label = train_loader.dataset[0]
+
+    assert image.shape == (3, 224, 224)
+
+def test_image_dtype(loaders):
+
+    train_loader, _, _ = loaders
+
+    image, label = train_loader.dataset[0]
+
+    assert image.dtype == torch.float32
+
+def test_label_range(loaders):
+
+    for loader in loaders:
+
+        for label in loader.dataset.targets:
+
+            assert 0 <= label <= 3
+def test_batch_shape(loaders):
+
+    train_loader, _, _ = loaders
+
+    images, labels = next(iter(train_loader))
+
+    assert images.shape == (4, 3, 224, 224)
+
+    assert labels.shape == (4,)
+
+    assert labels.dtype == torch.int64
+
+def test_split_disjoint(loaders):
+
+    train_loader, val_loader, test_loader = loaders
+
+    train_paths = {
+        path for path, _
+        in train_loader.dataset.samples
+    }
+
+    val_paths = {
+        path for path, _
+        in val_loader.dataset.samples
+    }
+
+    test_paths = {
+        path for path, _
+        in test_loader.dataset.samples
+    }
+
+    assert not train_paths.intersection(val_paths)
+
+    assert not train_paths.intersection(test_paths)
+
+    assert not val_paths.intersection(test_paths)
+
+def test_deterministic_transforms(loaders):
+
+    _, val_loader, test_loader = loaders
+
+    for loader in [val_loader, test_loader]:
+
+        image1, _ = loader.dataset[0]
+
+        image2, _ = loader.dataset[0]
+
+        assert torch.equal(image1, image2)
+
+def test_dataset_sizes(loaders):
+
+    train_loader, val_loader, test_loader = loaders
+
+    assert len(train_loader.dataset) == 32
+
+    assert len(val_loader.dataset) == 8
+
+    assert len(test_loader.dataset) == 8
+
+
+from torch.utils.data import RandomSampler
+from torch.utils.data import SequentialSampler
+
+
+def test_dataloader_shuffle(loaders):
+
+    train_loader, val_loader, test_loader = loaders
+
+    assert isinstance(
+        train_loader.sampler,
+        RandomSampler
+    )
+
+    assert isinstance(
+        val_loader.sampler,
+        SequentialSampler
+    )
+
+    assert isinstance(
+        test_loader.sampler,
+        SequentialSampler
+    )
 
