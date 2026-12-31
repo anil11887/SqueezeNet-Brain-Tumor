@@ -1,7 +1,7 @@
 import argparse
 import json
 import random
-
+from src.utils import EarlyStopping
 from pathlib import Path
 
 import numpy as np
@@ -86,8 +86,15 @@ def parse_args():
         "--smoke-test",
         action="store_true"
     )
-
+    parser.add_argument(
+    "--patience",
+    type=int,
+    default=10,
+    help="Stop training after consecutive epochs without improvement"
+    )
     args = parser.parse_args()
+    if args.patience < 1:
+        parser.error("--patience must be at least 1")
 
     if args.epochs < 1:
         parser.error("--epochs must be at least 1")
@@ -309,7 +316,10 @@ def main():
     history = []
 
     best_val_accuracy = -1.0
-
+    early_stopping = EarlyStopping(
+    patience=args.patience,
+    min_delta=0.0
+    )
     # 9. Training loop
     for epoch in range(1, args.epochs + 1):
 
@@ -390,6 +400,19 @@ def main():
                 file,
                 indent=4
             )
+        # Check early stopping
+        if early_stopping(val_metrics["accuracy"]):
+
+            print(
+                f"\nEarly stopping triggered at epoch {epoch}."
+            )
+
+            print(
+                f"No validation accuracy improvement "
+                f"for {args.patience} consecutive epochs."
+            )
+
+            break
 
     print("\nTraining completed.")
 
