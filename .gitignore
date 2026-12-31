@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+data/
+checkpoints/
+results/
+*.pt
+*.pth
+kaggle.json
+.ipynb_checkpoints/
