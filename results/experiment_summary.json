@@ -1,0 +1,30 @@
+{
+    "model": "SqueezeNet 1.1",
+    "best_epoch": 81,
+    "training_accuracy_percent": 99.03279075253597,
+    "validation_accuracy_percent": 97.83018867924528,
+    "test_accuracy_percent": 89.3125,
+    "macro_precision_percent": 89.94872101671064,
+    "macro_recall_percent": 89.3125,
+    "macro_f1_percent": 89.1828693618875,
+    "trainable_parameters": 724548,
+    "total_parameters": 724548,
+    "parameter_size_mb": 2.898192,
+    "checkpoint_size_mb": 8.748253,
+    "mean_latency_ms": 24.35010896064341,
+    "median_latency_ms": 24.548849556595087,
+    "std_latency_ms": 1.6184874661411226,
+    "throughput_images_per_second": 41.067578039025605,
+    "batch_size": 1,
+    "input_size": [
+        3,
+        224,
+        224
+    ],
+    "warmup_iterations": 20,
+    "benchmark_iterations": 100,
+    "device": "cpu",
+    "hardware": "AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD",
+    "cpu_threads": 6,
+    "pytorch_version": "2.16.0+cpu"
+}
