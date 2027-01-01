@@ -145,7 +145,7 @@ squeezenet-brain-tumor/
 Clone the GitHub repository:
 
 ```bash
-git clone YOUR_REPOSITORY_URL
+git clone https://github.com/anil11887/SqueezeNet-Brain-Tumor.git
 cd squeezenet-brain-tumor
 ```
 
