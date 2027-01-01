@@ -1,3 +1,36 @@
+from pathlib import Path
+import torch
+
+def save_checkpoint(state, path):
+
+    path = Path(path)
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    torch.save(state, path)
+
+def load_checkpoint(path, device="cpu"):
+
+    path = Path(path)
+
+    if not path.exists():
+
+        raise FileNotFoundError(
+            f"Checkpoint not found: {path}"
+        )
+
+    checkpoint = torch.load(
+        path,
+        map_location=device,
+        weights_only=True
+    )
+
+    return checkpoint
+
+
 class EarlyStopping:
 
     def __init__(self, patience=10, min_delta=0.0):

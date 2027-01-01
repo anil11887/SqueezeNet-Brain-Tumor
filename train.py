@@ -1,7 +1,10 @@
 import argparse
 import json
 import random
-from src.utils import EarlyStopping
+from src.utils import (
+    EarlyStopping,
+    save_checkpoint
+)
 from pathlib import Path
 
 import numpy as np
@@ -209,42 +212,6 @@ def create_smoke_dataloaders(
 
     return train_loader, val_loader
 
-# Implement check point saving
-
-def save_checkpoint(
-    model,
-    optimizer,
-    epoch,
-    train_metrics,
-    val_metrics,
-    args,
-    checkpoint_path
-):
-
-    checkpoint = {
-
-        "epoch": epoch,
-
-        "model_state_dict": model.state_dict(),
-
-        "optimizer_state_dict": optimizer.state_dict(),
-
-        "train_metrics": train_metrics,
-
-        "val_metrics": val_metrics,
-
-        "num_classes": len(CLASS_TO_IDX),
-
-        "class_to_idx": CLASS_TO_IDX,
-
-        "config": vars(args)
-    }
-
-    torch.save(
-        checkpoint,
-        checkpoint_path
-    )
-
 def main():
 
     # 1. Parse arguments
@@ -360,14 +327,31 @@ def main():
             "val_accuracy": val_metrics["accuracy"]
         })
 
+        # Create checkpoint
+        checkpoint = {
+
+            "epoch": epoch,
+
+            "model_state_dict": model.state_dict(),
+
+            "optimizer_state_dict": optimizer.state_dict(),
+
+            "train_metrics": train_metrics,
+
+            "val_metrics": val_metrics,
+
+            "val_accuracy": val_metrics["accuracy"],
+
+            "num_classes": len(CLASS_TO_IDX),
+
+            "class_to_idx": CLASS_TO_IDX,
+
+            "config": vars(args)
+        }
+
         # Save latest checkpoint
         save_checkpoint(
-            model,
-            optimizer,
-            epoch,
-            train_metrics,
-            val_metrics,
-            args,
+            checkpoint,
             output_dir / "last.pth"
         )
 
@@ -377,12 +361,7 @@ def main():
             best_val_accuracy = val_metrics["accuracy"]
 
             save_checkpoint(
-                model,
-                optimizer,
-                epoch,
-                train_metrics,
-                val_metrics,
-                args,
+                checkpoint,
                 output_dir / "best.pth"
             )
 
